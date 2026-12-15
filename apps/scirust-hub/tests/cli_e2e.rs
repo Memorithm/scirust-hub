@@ -7,24 +7,18 @@
 
 use std::io::Write as _;
 use std::net::{TcpListener, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-fn sibling_bin(name: &str) -> PathBuf {
-    // This test's own binary lives in target/<profile>/deps/; workspace bins
-    // land in target/<profile>/.
-    let own = std::env::current_exe().expect("current exe");
-    let profile_dir = own
-        .ancestors()
-        .find(|p| p.file_name().is_some_and(|n| n == "deps"))
-        .and_then(|p| p.parent())
-        .expect("target profile dir")
-        .to_path_buf();
-    let candidate = profile_dir.join(name);
+fn daemon_bin() -> PathBuf {
+    // Cargo supplies this package's final binary path, independent of the test
+    // executable's layout. The workspace daemon is built into the same directory.
+    let own = Path::new(env!("CARGO_BIN_EXE_scirust-hub"));
+    let candidate = own.with_file_name(format!("scirust-hubd{}", std::env::consts::EXE_SUFFIX));
     assert!(
-        candidate.exists(),
-        "{name} not found at {candidate:?}; run `cargo test --workspace` so all binaries build"
+        candidate.is_file(),
+        "scirust-hubd not found at {candidate:?}; run `cargo test --workspace` so all binaries build"
     );
     candidate
 }
@@ -53,7 +47,7 @@ fn free_port() -> u16 {
 fn start_daemon() -> (DaemonGuard, u16) {
     let port = free_port();
     let data_dir = std::env::temp_dir().join(format!("hub-cli-e2e-{}-{port}", std::process::id()));
-    let child = Command::new(sibling_bin("scirust-hubd"))
+    let child = Command::new(daemon_bin())
         .args([
             "--listen",
             &format!("127.0.0.1:{port}"),
@@ -79,7 +73,7 @@ fn start_daemon() -> (DaemonGuard, u16) {
 }
 
 fn run_cli(port: u16, args: &[&str]) -> Output {
-    Command::new(sibling_bin("scirust-hub"))
+    Command::new(env!("CARGO_BIN_EXE_scirust-hub"))
         .arg("--url")
         .arg(format!("http://127.0.0.1:{port}").as_str())
         .args(args)
@@ -284,7 +278,7 @@ fn cli_validates_unsigned_host_snapshot_without_daemon_access() {
     );
     std::fs::write(&path, fixture).expect("write snapshot fixture");
 
-    let output = Command::new(sibling_bin("scirust-hub"))
+    let output = Command::new(env!("CARGO_BIN_EXE_scirust-hub"))
         .args([
             "--output",
             "json",
@@ -310,7 +304,7 @@ fn cli_validates_unsigned_host_snapshot_without_daemon_access() {
         r#"{"schema":"remoteops.host-capability-snapshot/v1","future":true}"#,
     )
     .expect("write invalid snapshot");
-    let rejected = Command::new(sibling_bin("scirust-hub"))
+    let rejected = Command::new(env!("CARGO_BIN_EXE_scirust-hub"))
         .args([
             "remote-ops",
             "snapshot-validate",
@@ -329,7 +323,7 @@ fn cli_host_snapshot_stdin_accepts_fixture_and_rejects_oversize_input() {
         "../../../crates/hub-core/tests/fixtures/remoteops-host-capability-snapshot-v1.json"
     );
     let run_with_stdin = |input: &[u8]| {
-        let mut child = Command::new(sibling_bin("scirust-hub"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_scirust-hub"))
             .args(["--output", "json", "remote-ops", "snapshot-validate", "-"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

@@ -4,22 +4,18 @@
 
 use std::io::{BufRead, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-fn sibling_bin(name: &str) -> PathBuf {
-    let own = std::env::current_exe().expect("current exe");
-    let profile_dir = own
-        .ancestors()
-        .find(|p| p.file_name().is_some_and(|n| n == "deps"))
-        .and_then(|p| p.parent())
-        .expect("target profile dir")
-        .to_path_buf();
-    let candidate = profile_dir.join(name);
+fn daemon_bin() -> PathBuf {
+    // Cargo supplies this package's final binary path, independent of the test
+    // executable's layout. The workspace daemon is built into the same directory.
+    let own = Path::new(env!("CARGO_BIN_EXE_scirust-hub-mcp"));
+    let candidate = own.with_file_name(format!("scirust-hubd{}", std::env::consts::EXE_SUFFIX));
     assert!(
-        candidate.exists(),
-        "{name} not found at {candidate:?}; run `cargo test --workspace` so all binaries build"
+        candidate.is_file(),
+        "scirust-hubd not found at {candidate:?}; run `cargo test --workspace` so all binaries build"
     );
     candidate
 }
@@ -48,7 +44,7 @@ fn free_port() -> u16 {
 fn start_daemon() -> (DaemonGuard, u16) {
     let port = free_port();
     let data_dir = std::env::temp_dir().join(format!("hub-mcp-e2e-{}-{port}", std::process::id()));
-    let child = Command::new(sibling_bin("scirust-hubd"))
+    let child = Command::new(daemon_bin())
         .args([
             "--listen",
             &format!("127.0.0.1:{port}"),
