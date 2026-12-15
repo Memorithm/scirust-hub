@@ -1082,6 +1082,21 @@ mod tests {
     }
 
     #[test]
+    fn lifecycle_cursor_rejects_an_out_of_range_sqlite_integer() {
+        let store = SqliteStore::open_in_memory().expect("open");
+        let largest_sqlite_integer = i64::MAX as u64;
+        assert!(
+            LifecycleEventRepository::list_after(&store, largest_sqlite_integer, 1)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(matches!(
+            LifecycleEventRepository::list_after(&store, largest_sqlite_integer + 1, 1),
+            Err(CoreError::Storage(_))
+        ));
+    }
+
+    #[test]
     fn data_survives_reopen_from_disk() {
         let dir = std::env::temp_dir().join(format!("hub-sqlite-restart-{}", uuid::Uuid::new_v4()));
         let db = dir.join("hub.db");
